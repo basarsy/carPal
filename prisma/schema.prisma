@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// USER & AUTH
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  password      String?   // For credential auth
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  vehicles      UserVehicle[]
+  
+  @@map("users")
+}
+
+// ============================================================================
+// VEHICLE DATA
+// ============================================================================
+
+model Make {
+  id        String   @id @default(cuid())
+  name      String   @unique // e.g., "Toyota"
+  slug      String   @unique // e.g., "toyota"
+  logo      String?  // URL to logo
+  country   String?
+  createdAt DateTime @default(now())
+
+  models    Model[]
+
+  @@map("makes")
+}
+
+model Model {
+  id        String   @id @default(cuid())
+  makeId    String
+  name      String   // e.g., "Camry"
+  slug      String   // e.g., "camry"
+  createdAt DateTime @default(now())
+
+  make      Make     @relation(fields: [makeId], references: [id], onDelete: Cascade)
+  years     Year[]
+
+  @@unique([makeId, slug])
+  @@map("models")
+}
+
+model Year {
+  id        String   @id @default(cuid())
+  modelId   String
+  year      Int      // e.g., 2018
+  generation String? // e.g., "8th Gen"
+  createdAt DateTime @default(now())
+
+  model     Model    @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  trims     Trim[]
+
+  @@unique([modelId, year])
+  @@map("years")
+}
+
+model Trim {
+  id          String   @id @default(cuid())
+  yearId      String
+  name        String   // e.g., "LE", "SE", "XLE"
+  engine      String?  // e.g., "2.5L I4"
+  transmission String? // e.g., "8-Speed Automatic"
+  drivetrain  String?  // e.g., "FWD", "AWD"
+  createdAt   DateTime @default(now())
+
+  year        Year     @relation(fields: [yearId], references: [id], onDelete: Cascade)
+  userVehicles UserVehicle[]
+  partCompatibility PartCompatibility[]
+
+  @@map("trims")
+}
+
+model UserVehicle {
+  id          String   @id @default(cuid())
+  userId      String
+  trimId      String
+  nickname    String?  // e.g., "My Daily Driver"
+  mileage     Int?
+  purchaseDate DateTime?
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trim        Trim     @relation(fields: [trimId], references: [id])
+
+  @@map("user_vehicles")
+}
+
+// ============================================================================
+// MAINTENANCE TASKS
+// ============================================================================
+
+model TaskCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "Brakes", "Engine", "Electrical"
+  slug        String   @unique
+  description String?
+  icon        String?  // Icon name or URL
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  tasks       Task[]
+
+  @@map("task_categories")
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+  PROFESSIONAL
+}
+
+model Task {
+  id              String     @id @default(cuid())
+  categoryId      String
+  title           String     // e.g., "Replace Brake Pads"
+  slug            String     @unique // e.g., "replace-brake-pads"
+  description     String     // Short description
+  estimatedTime   Int?       // Minutes
+  difficulty      Difficulty
+  safetyWarning   String?    // Important safety notes
+  overview        String     @db.Text // Detailed overview
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  category        TaskCategory @relation(fields: [categoryId], references: [id])
+  steps           TaskStep[]
+  parts           TaskPart[]
+  tools           TaskTool[]
+  videos          TaskVideo[]
+
+  @@map("tasks")
+}
+
+model TaskStep {
+  id          String   @id @default(cuid())
+  taskId      String
+  stepNumber  Int
+  title       String   // e.g., "Jack up the vehicle"
+  description String   @db.Text // Detailed instructions
+  imageUrl    String?  // Optional step image
+  warning     String?  // Step-specific warning
+  createdAt   DateTime @default(now())
+
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, stepNumber])
+  @@map("task_steps")
+}
+
+// ============================================================================
+// PARTS
+// ============================================================================
+
+model Part {
+  id            String   @id @default(cuid())
+  name          String   // e.g., "Front Brake Pad Set"
+  slug          String   @unique
+  description   String?  @db.Text
+  partNumber    String?  // OEM part number
+  imageUrl      String?
+  category      String?  // e.g., "Brake Pads"
+  isOEM         Boolean  @default(false)
+  averagePrice  Float?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  compatibility PartCompatibility[]
+  tasks         TaskPart[]
+  brands        PartBrand[]
+
+  @@map("parts")
+}
+
+model PartCompatibility {
+  id          String   @id @default(cuid())
+  partId      String
+  trimId      String
+  notes       String?  // Specific compatibility notes
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  part        Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  trim        Trim     @relation(fields: [trimId], references: [id], onDelete: Cascade)
+
+  @@unique([partId, trimId])
+  @@map("part_compatibility")
+}
+
+model PartBrand {
+  id          String   @id @default(cuid())
+  partId      String
+  brandName   String   // e.g., "Bosch", "ACDelco"
+  partNumber  String?  // Brand-specific part number
+  price       Float?
+  buyUrl      String?  // Affiliate link
+  isPreferred Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  part        Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@map("part_brands")
+}
+
+model TaskPart {
+  id          String   @id @default(cuid())
+  taskId      String
+  partId      String
+  quantity    Int      @default(1)
+  isOptional  Boolean  @default(false)
+  notes       String?  // e.g., "Only for AWD models"
+  createdAt   DateTime @default(now())
+
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  part        Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, partId])
+  @@map("task_parts")
+}
+
+// ============================================================================
+// TOOLS
+// ============================================================================
+
+model Tool {
+  id            String   @id @default(cuid())
+  name          String   // e.g., "Floor Jack"
+  slug          String   @unique
+  description   String?  @db.Text
+  imageUrl      String?
+  category      String?  // e.g., "Lifting", "Hand Tools"
+  averagePrice  Float?
+  buyUrl        String?  // Affiliate link to tool
+  isEssential   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tasks         TaskTool[]
+
+  @@map("tools")
+}
+
+model TaskTool {
+  id          String   @id @default(cuid())
+  taskId      String
+  toolId      String
+  isOptional  Boolean  @default(false)
+  notes       String?  // e.g., "Can substitute with scissor jack"
+  createdAt   DateTime @default(now())
+
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tool        Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, toolId])
+  @@map("task_tools")
+}
+
+// ============================================================================
+// VIDEO CONTENT
+// ============================================================================
+
+model Video {
+  id            String   @id @default(cuid())
+  youtubeId     String   @unique // YouTube video ID
+  title         String
+  channelName   String
+  channelId     String
+  thumbnail     String
+  duration      Int      // Seconds
+  publishedAt   DateTime
+  viewCount     Int      @default(0)
+  likeCount     Int      @default(0)
+  description   String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tasks         TaskVideo[]
+
+  @@map("videos")
+}
+
+model TaskVideo {
+  id          String   @id @default(cuid())
+  taskId      String
+  videoId     String
+  relevance   Int      @default(0) // Relevance score (0-100)
+  isPrimary   Boolean  @default(false) // Featured video
+  createdAt   DateTime @default(now())
+
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, videoId])
+  @@map("task_videos")
+}
